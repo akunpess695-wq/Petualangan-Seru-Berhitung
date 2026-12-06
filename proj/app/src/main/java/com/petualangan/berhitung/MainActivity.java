@@ -78,7 +78,8 @@ public class MainActivity extends Activity {
     private static final int REQ_IMPORT = 41;
     private static final int REQ_BACKUP_SAVE = 42;
     private static final int REQ_BACKUP_OPEN = 43;
-    private static final String APP_VERSION = "6.31.0";
+    private static final int REQ_IMG = 44;
+    private static final String APP_VERSION = "6.32.0";
     // Tahap E: putra dan putri di Toko Avatar memakai 3D sungguhan (PutriGLView). false = kembali ke AvatarView lama.
     private static final boolean USE_PUTRI_GL = true;
     private PutriGLView putriGL;
@@ -394,6 +395,7 @@ public class MainActivity extends Activity {
         int correctIdx;
         int trap = -1;
         String key = "";
+        String img = "";
         final int[] opts = new int[4];
     }
 
@@ -405,6 +407,7 @@ public class MainActivity extends Activity {
         final String[] opt = new String[4];
         int key;
         String expl = "";
+        String img = "";
     }
 
     private interface Pick {
@@ -587,6 +590,7 @@ public class MainActivity extends Activity {
     private TextView tvHearts;
     private TextView tvTimer;
     private TextView tvQuestion;
+    private ImageView ivQuestion;
     private TextView tvFeedback;
     private FrameLayout timerBox;
     private View timerFill;
@@ -3436,6 +3440,7 @@ public class MainActivity extends Activity {
                 }
                 b.key = o.getInt("a");
                 b.expl = o.optString("e", "");
+                b.img = o.optString("g", "");
                 bank.add(b);
             }
         } catch (Exception e) {
@@ -3458,6 +3463,7 @@ public class MainActivity extends Activity {
                 o.put("o", op);
                 o.put("a", b.key);
                 o.put("e", b.expl);
+                o.put("g", b.img);
                 arr.put(o);
             }
             OutputStream out = openFileOutput(BANK_FILE, MODE_PRIVATE);
@@ -3487,6 +3493,12 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == REQ_IMG) {
+            if (res == RESULT_OK && data != null) {
+                importImages(data);
+            }
+            return;
+        }
         if (req == REQ_BACKUP_SAVE) {
             String payload = pendingBackup;
             pendingBackup = "";
@@ -3667,6 +3679,7 @@ public class MainActivity extends Activity {
         }
         b.key = key;
         b.expl = cell(row, c[8]);
+        b.img = imgBase(cell(row, c[9]));
         return b;
     }
 
@@ -3700,9 +3713,9 @@ public class MainActivity extends Activity {
             return "Berkas kosong.";
         }
         ArrayList<String> head = rows.get(0);
-        String[] heads = {"mapel", "kelas", "soal", "a", "b", "c", "d", "kunci", "pembahasan"};
-        int[] c = new int[9];
-        for (int i = 0; i < 9; i++) {
+        String[] heads = {"mapel", "kelas", "soal", "a", "b", "c", "d", "kunci", "pembahasan", "gambar"};
+        int[] c = new int[10];
+        for (int i = 0; i < 10; i++) {
             c[i] = col(head, heads[i]);
         }
         for (int i = 0; i < 8; i++) {
@@ -3803,8 +3816,135 @@ public class MainActivity extends Activity {
             q.sopts = b.opt;
             q.correctIdx = b.key;
             q.expl = b.expl;
+            q.img = b.img;
             qs[i] = q;
         }
+    }
+
+    // ---------- Gambar untuk soal guru (kolom "gambar" di CSV) ----------
+
+    private String imgBase(String n) {
+        String x = n.trim().toLowerCase(Locale.ROOT);
+        int slash = Math.max(x.lastIndexOf('/'), x.lastIndexOf('\\'));
+        if (slash >= 0) {
+            x = x.substring(slash + 1);
+        }
+        int dot = x.lastIndexOf('.');
+        if (dot > 0) {
+            x = x.substring(0, dot);
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < x.length(); i++) {
+            char ch = x.charAt(i);
+            if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-') {
+                sb.append(ch);
+            }
+        }
+        return sb.toString();
+    }
+
+    private java.io.File imgFile(String base) {
+        java.io.File d = new java.io.File(getFilesDir(), "soalimg");
+        return new java.io.File(d, base + ".png");
+    }
+
+    private android.graphics.Bitmap loadQImg(String base) {
+        try {
+            java.io.File f = imgFile(base);
+            if (f.exists()) {
+                return android.graphics.BitmapFactory.decodeFile(f.getAbsolutePath());
+            }
+        } catch (Exception e) {
+            // gambar tidak ada: soal tampil tanpa gambar
+        }
+        return null;
+    }
+
+    private void pickImages() {
+        Intent it = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        it.addCategory(Intent.CATEGORY_OPENABLE);
+        it.setType("image/*");
+        it.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        try {
+            startActivityForResult(it, REQ_IMG);
+        } catch (Exception e) {
+            importMsg = "Tidak bisa membuka pemilih gambar di HP ini.";
+            showGuru();
+        }
+    }
+
+    private String displayName(Uri u) {
+        android.database.Cursor cur = null;
+        try {
+            cur = getContentResolver().query(u, new String[]{android.provider.OpenableColumns.DISPLAY_NAME},
+                    null, null, null);
+            if (cur != null && cur.moveToFirst()) {
+                return cur.getString(0);
+            }
+        } catch (Exception e) {
+            // pakai nama dari alamat
+        } finally {
+            if (cur != null) {
+                cur.close();
+            }
+        }
+        String p = u.getLastPathSegment();
+        return p == null ? "" : p;
+    }
+
+    private void importImages(Intent data) {
+        ArrayList<Uri> uris = new ArrayList<>();
+        if (data.getClipData() != null) {
+            for (int i = 0; i < data.getClipData().getItemCount(); i++) {
+                uris.add(data.getClipData().getItemAt(i).getUri());
+            }
+        } else if (data.getData() != null) {
+            uris.add(data.getData());
+        }
+        int ok = 0;
+        StringBuilder names = new StringBuilder();
+        java.io.File dir = new java.io.File(getFilesDir(), "soalimg");
+        dir.mkdirs();
+        for (Uri u : uris) {
+            try {
+                String base = imgBase(displayName(u));
+                if (base.isEmpty()) {
+                    continue;
+                }
+                android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+                o.inJustDecodeBounds = true;
+                InputStream in1 = getContentResolver().openInputStream(u);
+                android.graphics.BitmapFactory.decodeStream(in1, null, o);
+                in1.close();
+                int sample = 1;
+                while (Math.max(o.outWidth, o.outHeight) / sample > 1400) {
+                    sample *= 2;
+                }
+                o = new android.graphics.BitmapFactory.Options();
+                o.inSampleSize = sample;
+                InputStream in2 = getContentResolver().openInputStream(u);
+                android.graphics.Bitmap bm = android.graphics.BitmapFactory.decodeStream(in2, null, o);
+                in2.close();
+                if (bm == null) {
+                    continue;
+                }
+                OutputStream out = new java.io.FileOutputStream(imgFile(base));
+                try {
+                    bm.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out);
+                } finally {
+                    out.close();
+                }
+                ok++;
+                if (names.length() < 120) {
+                    names.append(names.length() > 0 ? ", " : "").append(base);
+                }
+            } catch (Exception e) {
+                // lewati gambar yang gagal dibaca
+            }
+        }
+        importMsg = ok > 0 ? "Berhasil: " + ok + " gambar disimpan (" + names + ")."
+                : "Tidak ada gambar yang bisa disimpan.";
+        showGuru();
     }
 
     private int countAllBank(int k0) {
@@ -3891,6 +4031,11 @@ public class MainActivity extends Activity {
         c.addView(imp, lp(dp(60), 16));
         imp.setOnClickListener(v -> pickFile());
 
+        Button impImg = button("Impor gambar soal", PURPLE, 18);
+        impImg.setElevation(dp(4));
+        c.addView(impImg, lp(dp(54), 12));
+        impImg.setOnClickListener(v -> pickImages());
+
         LinearLayout ch = card();
         ch.addView(heading("Cara membuat file soal"), lp(WRAP, 0));
         TextView how = text("1. Buka file template_soal.xlsx di Excel atau Google Sheets.\n"
@@ -3899,6 +4044,7 @@ public class MainActivity extends Activity {
                 + "4. Kirim file ke HP ini, lalu tekan Impor.\n\n"
                 + "Kolom: mapel, kelas, soal, a, b, c, d, kunci (A/B/C/D), pembahasan (boleh kosong).\n"
                 + "Mapel: Matematika, Indonesia, Inggris, Pancasila, atau IPAS. Kelas: 1 sampai 6.\n"
+                + "Gambar (boleh kosong): isi kolom gambar dengan nama berkas, misalnya ipas7, lalu tekan Impor gambar soal dan pilih berkas ipas7.png.\n"
                 + "Soal guru main dari kartu Soal Guru di menu utama dan tidak dicampur dengan soal bawaan game.\n"
                 + "Pilihan jawaban sebaiknya singkat. Soal yang sama akan diperbarui, bukan dobel.",
                 13, DARK, false);
@@ -4556,6 +4702,7 @@ public class MainActivity extends Activity {
             o.put("o", op);
             o.put("a", b.key);
             o.put("e", b.expl);
+            o.put("g", b.img);
             arr.put(o);
         }
         return arr;
@@ -4717,6 +4864,7 @@ public class MainActivity extends Activity {
                         }
                         b.key = q.getInt("a");
                         b.expl = q.optString("e", "");
+                        b.img = q.optString("g", "");
                         if (b.subj < 0 || b.subj > 4 || b.kelas < 1 || b.kelas > 6
                                 || b.key < 0 || b.key > 3) {
                             continue;
@@ -9441,6 +9589,13 @@ public class MainActivity extends Activity {
             tagp.bottomMargin = dp(14);
             cardQ.addView(tag, tagp);
         }
+        ivQuestion = new ImageView(this);
+        ivQuestion.setAdjustViewBounds(true);
+        ivQuestion.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        ivQuestion.setVisibility(View.GONE);
+        LinearLayout.LayoutParams ivp = new LinearLayout.LayoutParams(MATCH, dp(170));
+        ivp.bottomMargin = dp(12);
+        cardQ.addView(ivQuestion, ivp);
         tvQuestion = text("", 46, plainUi ? Color.parseColor("#1F5A2E") : ORANGE_DARK, true);
         cardQ.addView(tvQuestion, new LinearLayout.LayoutParams(MATCH, WRAP));
         c.addView(cardQ, lp(WRAP, 18));
@@ -9504,6 +9659,14 @@ public class MainActivity extends Activity {
         locked = false;
 
         tvQuestion.setText(q.text);
+        android.graphics.Bitmap qbm = q.img != null && !q.img.isEmpty() ? loadQImg(q.img) : null;
+        if (qbm != null) {
+            ivQuestion.setImageBitmap(qbm);
+            ivQuestion.setVisibility(View.VISIBLE);
+        } else {
+            ivQuestion.setImageDrawable(null);
+            ivQuestion.setVisibility(View.GONE);
+        }
         int nl = q.text.indexOf('\n');
         int qsz = questionSize(nl >= 0 ? nl : q.text.length());
         tvQuestion.setTextSize((q.sopts != null ? Math.min(qsz, 24) : qsz) * ui);
