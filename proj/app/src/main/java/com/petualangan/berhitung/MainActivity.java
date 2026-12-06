@@ -78,7 +78,7 @@ public class MainActivity extends Activity {
     private static final int REQ_IMPORT = 41;
     private static final int REQ_BACKUP_SAVE = 42;
     private static final int REQ_BACKUP_OPEN = 43;
-    private static final String APP_VERSION = "6.30.0";
+    private static final String APP_VERSION = "6.31.0";
     // Tahap E: putra dan putri di Toko Avatar memakai 3D sungguhan (PutriGLView). false = kembali ke AvatarView lama.
     private static final boolean USE_PUTRI_GL = true;
     private PutriGLView putriGL;
@@ -348,9 +348,10 @@ public class MainActivity extends Activity {
     private float ui = 1f;
     private static final Typeface ROUND_BOLD = Typeface.create("sans-serif-rounded", Typeface.BOLD);
     // Mata pelajaran: 0 Matematika, 1 Bahasa Indonesia, 2 Bahasa Inggris
-    private static final String[] SUBJ_NAMES = {"Matematika", "Bahasa Indonesia", "Bahasa Inggris"};
-    private static final String[] SUBJ_ICON = {"\uD83D\uDD22", "\uD83D\uDCD6", "\uD83C\uDF0D"};
-    private static final int[] SUBJ_COLOR = {ORANGE, TEAL, BLUE};
+    // 3 Pendidikan Pancasila dan 4 IPAS hanya untuk Soal Guru
+    private static final String[] SUBJ_NAMES = {"Matematika", "Bahasa Indonesia", "Bahasa Inggris", "Pendidikan Pancasila", "IPAS"};
+    private static final String[] SUBJ_ICON = {"\uD83D\uDD22", "\uD83D\uDCD6", "\uD83C\uDF0D", "\uD83C\uDDEE\uD83C\uDDE9", "\uD83D\uDD2C"};
+    private static final int[] SUBJ_COLOR = {ORANGE, TEAL, BLUE, RED, PURPLE};
     // Warna kartu pelajaran di menu utama (v6.17.0): gelap secukupnya agar teks putih terbaca (kontras >= 4,5:1).
     // Matematika = tanah liat, Indonesia = daun, Inggris = air.
     private static final int[] MENU_SUBJ_COLOR = {Color.parseColor("#BF360C"),
@@ -532,6 +533,8 @@ public class MainActivity extends Activity {
     private boolean rekorNow;
     private int reviewPlayer;
     private final ArrayList<B> bank = new ArrayList<>();
+    // true saat murid main dari Soal Guru; soal guru dan soal bawaan tidak dicampur
+    private boolean guruMode = false;
     private String importMsg = "";
     // Laporan guru: hitungan benar/salah per topik dan per soal (disimpan di prefs laporan_v1)
     private final HashMap<String, int[]> stTopic = new HashMap<>();
@@ -1754,8 +1757,12 @@ public class MainActivity extends Activity {
         return row;
     }
 
+    private boolean guruOn() {
+        return guruMode && mode == 7 && advLevel < 0 && !alamOn() && !tebakOn() && !sambungOn();
+    }
+
     private String bestKey() {
-        return "best_k" + kelas + (mode == 7 ? "_b" + subj + (alamOn() ? "a" : "") + (tebakOn() ? "g" : "") + (sambungOn() ? (urut ? "ur" : kata ? "kt" : "s") + (SambungAyat.juz != 30 ? "j" + SambungAyat.juz : "") : "") : "") + (timed ? "_t" : "");
+        return "best_k" + kelas + (mode == 7 ? "_b" + subj + (guruOn() ? "G" : "") + (alamOn() ? "a" : "") + (tebakOn() ? "g" : "") + (sambungOn() ? (urut ? "ur" : kata ? "kt" : "s") + (SambungAyat.juz != 30 ? "j" + SambungAyat.juz : "") : "") : "") + (timed ? "_t" : "");
     }
 
     private String timeLabel() {
@@ -1982,7 +1989,7 @@ public class MainActivity extends Activity {
         rt.addView(sectionTitleLeaf("Pilih pelajaran"), lp(WRAP, wide ? 16 : 20));
         for (int s = 0; s < 3; s++) {
             final int sj = s;
-            int n = countBank(s, kelas);
+            int n = 0;
             String sub;
             if (s == 0) {
                 sub = n > 0 ? "Latihan hitung + " + n + " soal guru" : "Latihan hitung";
@@ -2004,6 +2011,14 @@ public class MainActivity extends Activity {
             natureTile(t, MENU_SUBJ_COLOR[s], s);
             t.setOnClickListener(v -> openSubject(sj));
             rt.addView(t, lp(dp(100), 14));
+        }
+
+        // Soal Guru: terpisah dari soal bawaan, hanya tampil kalau guru sudah mengimpor soal
+        if (countAllBank(kelas) > 0) {
+            LinearLayout tgu = subjectTile("\uD83D\uDCDD", "Soal Guru",
+                    countAllBank(kelas) + " soal \u2022 dari guru", RED);
+            tgu.setOnClickListener(v -> showGuruPlay());
+            c.addView(tgu, lp(dp(84), 14));
         }
 
         // Toko Avatar (kartu merah muda dengan koin)
@@ -3181,9 +3196,13 @@ public class MainActivity extends Activity {
             ArrayList<String> lines = new ArrayList<>();
             String[] parts = {
                     recordLine("Matematika", k, ""),
-                    recordLine("Matematika (soal guru)", k, "_b0"),
                     recordLine("Bahasa Indonesia", k, "_b1"),
                     recordLine("Bahasa Inggris", k, "_b2"),
+                    recordLine("Soal Guru: Matematika", k, "_b0G"),
+                    recordLine("Soal Guru: Indonesia", k, "_b1G"),
+                    recordLine("Soal Guru: Inggris", k, "_b2G"),
+                    recordLine("Soal Guru: Pancasila", k, "_b3G"),
+                    recordLine("Soal Guru: IPAS", k, "_b4G"),
                     recordLine("Kuis Alam: Matematika", k, "_b0a"),
                     recordLine("Kuis Alam: Indonesia", k, "_b1a"),
                     recordLine("Kuis Alam: Inggris", k, "_b2a")
@@ -3253,7 +3272,7 @@ public class MainActivity extends Activity {
     }
 
     private boolean quizAvailable(int s) {
-        return countBank(s, kelas) > 0 || s == 1 || s == 2;
+        return s == 1 || s == 2;
     }
 
     private void openSubject(int s) {
@@ -3289,11 +3308,26 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void startGuru(int s) {
+        if (countBank(s, kelas) == 0) {
+            showGuruPlay();
+            return;
+        }
+        guruMode = true;
+        subj = s;
+        advPart = -1;
+        alam = false;
+        tebak = false;
+        sambung = false;
+        startGame(7);
+    }
+
     private void startBank(int s) {
-        if (countBank(s, kelas) == 0 && s != 1 && s != 2) {
+        if (s != 1 && s != 2) {
             showMenu();
             return;
         }
+        guruMode = false;
         subj = s;
         advPart = -1;
         alam = false;
@@ -3339,14 +3373,7 @@ public class MainActivity extends Activity {
         LinearLayout r4 = new LinearLayout(this);
         r4.setOrientation(LinearLayout.HORIZONTAL);
         c.addView(r4, lp(dp(96), 12));
-        if (countBank(0, kelas) > 0) {
-            r4.addView(tile("?", "Isi Titik", INDIGO, 6), weight(0, 6));
-            LinearLayout tg = tile("\uD83D\uDCDD", "Soal Guru", RED, 7);
-            tg.setOnClickListener(v -> startBank(0));
-            r4.addView(tg, weight(6, 0));
-        } else {
-            r4.addView(tile("?", "Isi Titik", INDIGO, 6), weight(0, 0));
-        }
+        r4.addView(tile("?", "Isi Titik", INDIGO, 6), weight(0, 0));
         LinearLayout r5 = new LinearLayout(this);
         r5.setOrientation(LinearLayout.HORIZONTAL);
         c.addView(r5, lp(dp(96), 12));
@@ -3574,6 +3601,12 @@ public class MainActivity extends Activity {
 
     private int parseSubject(String m) {
         String x = m.toLowerCase(Locale.ROOT);
+        if (x.contains("pancasila") || x.contains("pkn")) {
+            return 3;
+        }
+        if (x.contains("ipas")) {
+            return 4;
+        }
         if (x.contains("indo")) {
             return 1;
         }
@@ -3748,7 +3781,7 @@ public class MainActivity extends Activity {
             buildTebak();
             return;
         }
-        if ((subj == 1 || subj == 2) && countBank(subj, kelas) == 0) {
+        if ((subj == 1 || subj == 2) && !guruOn()) {
             // Belum ada soal guru: pakai soal bawaan Bahasa Indonesia atau Inggris untuk kelas ini
             advPart = -1;
             buildBuiltin();
@@ -3774,6 +3807,46 @@ public class MainActivity extends Activity {
         }
     }
 
+    private int countAllBank(int k0) {
+        int n = 0;
+        for (B b : bank) {
+            if (b.kelas == k0 + 1) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    // Layar murid: pilih mapel Soal Guru (tidak dicampur dengan soal bawaan)
+    private void showGuruPlay() {
+        handler.removeCallbacksAndMessages(null);
+        setScreen(12);
+        nameFields = null;
+        LinearLayout c = column();
+        c.addView(text("\uD83D\uDCDD Soal Guru", 26, ORANGE_DARK, true), lp(WRAP, 0));
+        c.addView(pill(KELAS_NAMES[kelas], KELAS_COLOR[kelas]), lpw(10));
+        c.addView(text("Soal dari guru, terpisah dari soal bawaan game", 13, DARK, false), lp(WRAP, 10));
+        boolean any = false;
+        for (int s = 0; s < 5; s++) {
+            final int sj = s;
+            int n = countBank(s, kelas);
+            if (n > 0) {
+                any = true;
+                LinearLayout t = subjectTile(SUBJ_ICON[s], SUBJ_NAMES[s], n + " soal", SUBJ_COLOR[s]);
+                t.setOnClickListener(v -> startGuru(sj));
+                c.addView(t, lp(dp(84), 12));
+            }
+        }
+        if (!any) {
+            c.addView(text("Belum ada soal guru untuk " + KELAS_NAMES[kelas] + ".", 14, DARK, false), lp(WRAP, 8));
+        }
+        Button back = button("Kembali", GRAY, 14);
+        back.setTextColor(DARK);
+        c.addView(back, lp(dp(46), 22));
+        back.setOnClickListener(v -> showMenu());
+        wrap(c);
+    }
+
     private void showGuru() {
         handler.removeCallbacksAndMessages(null);
         setScreen(7);
@@ -3794,7 +3867,7 @@ public class MainActivity extends Activity {
         if (bank.isEmpty()) {
             cs.addView(text("Belum ada soal.", 14, DARK, false), lp(WRAP, 8));
         } else {
-            for (int s = 0; s < 3; s++) {
+            for (int s = 0; s < 5; s++) {
                 StringBuilder sb = new StringBuilder();
                 for (int k = 0; k < 6; k++) {
                     int n = countBank(s, k);
@@ -3825,7 +3898,8 @@ public class MainActivity extends Activity {
                 + "3. Simpan sebagai CSV (UTF-8).\n"
                 + "4. Kirim file ke HP ini, lalu tekan Impor.\n\n"
                 + "Kolom: mapel, kelas, soal, a, b, c, d, kunci (A/B/C/D), pembahasan (boleh kosong).\n"
-                + "Mapel: Matematika, Bahasa Indonesia, atau Bahasa Inggris. Kelas: 1 sampai 6.\n"
+                + "Mapel: Matematika, Indonesia, Inggris, Pancasila, atau IPAS. Kelas: 1 sampai 6.\n"
+                + "Soal guru main dari kartu Soal Guru di menu utama dan tidak dicampur dengan soal bawaan game.\n"
                 + "Pilihan jawaban sebaiknya singkat. Soal yang sama akan diperbarui, bukan dobel.",
                 13, DARK, false);
         how.setGravity(Gravity.START);
@@ -4210,7 +4284,7 @@ public class MainActivity extends Activity {
         try {
             int sj = Integer.parseInt(k.substring(0, i1));
             int kl = Integer.parseInt(k.substring(i1 + 1, i2));
-            if (sj < 0 || sj > 2 || kl < 0 || kl > 5) {
+            if (sj < 0 || sj > 4 || kl < 0 || kl > 5) {
                 return null;
             }
             return new int[]{sj, kl, i2 + 1};
@@ -4643,7 +4717,7 @@ public class MainActivity extends Activity {
                         }
                         b.key = q.getInt("a");
                         b.expl = q.optString("e", "");
-                        if (b.subj < 0 || b.subj > 2 || b.kelas < 1 || b.kelas > 6
+                        if (b.subj < 0 || b.subj > 4 || b.kelas < 1 || b.kelas > 6
                                 || b.key < 0 || b.key > 3) {
                             continue;
                         }
@@ -8133,17 +8207,8 @@ public class MainActivity extends Activity {
 
     // Soal guru dipakai kalau ada cukup (minimal 4); kalau tidak, pasangan bawaan (kelas 1-3)
     private ArrayList<String[]> matchPool(int sj) {
+        // Soal guru tidak dicampur ke Cocokkan Pasangan; hanya pasangan bawaan
         ArrayList<String[]> teacher = new ArrayList<>();
-        for (B b : bank) {
-            if (b.subj != sj || b.kelas != kelas + 1) {
-                continue;
-            }
-            String a = b.opt[b.key];
-            if (b.text.length() > 36 || a.length() > 22) {
-                continue;
-            }
-            teacher.add(new String[]{b.text, a});
-        }
         ArrayList<String[]> t = distinctPairs(teacher);
         if (t.size() >= 4) {
             matchHint = "Cocokkan soal dengan jawabannya";
